@@ -64,10 +64,19 @@ impl Harness {
     }
 
     async fn with_ollama(ollama_url: String, received: Received) -> Self {
+        Self::with_backends(ollama_url, None, received).await
+    }
+
+    async fn with_backends(
+        ollama_url: String,
+        laya_url: Option<String>,
+        received: Received,
+    ) -> Self {
         let db_dir = tempfile::tempdir().unwrap();
         let config = Config {
             listen_addr: "127.0.0.1:0".parse().unwrap(),
             ollama_url,
+            laya_url,
             database_url: format!("sqlite://{}/test.db", db_dir.path().display()),
             api_keys: vec![("tester".into(), API_KEY.into())],
             admin_user: "admin".into(),
@@ -356,4 +365,79 @@ async fn invalid_and_oversized_bodies_are_rejected_before_ollama() {
     assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
 
     assert!(harness.received.lock().await.is_empty());
+}
+
+async fn fake_laya(State(received): State<Received>, Json(body): Json<Value>) -> Response<Body> {
+    received.lock().await.push(body);
+    let reply = json!({"model": "laya-0.4.2", "answers": {"q": {"choice": SECRET_ANSWER}}});
+    Response::new(Body::from(reply.to_string()))
+}
+
+async fn start_with_laya() -> Harness {
+    let received = Received::default();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let laya_url = format!("http://{}", listener.local_addr().unwrap());
+    let laya = Router::new()
+        .route("/v1/systemone", post(fake_laya))
+        .route("/health", axum::routing::get(|| async { "ok" }))
+        .with_state(received.clone());
+    tokio::spawn(async move { axum::serve(listener, laya).await.unwrap() });
+    Harness::with_backends("http://127.0.0.1:9".into(), Some(laya_url), received).await
+}
+
+fn laya_request(key: Option<&str>) -> Request<Body> {
+    let body = json!({"state": {"text": SECRET_PROMPT}, "questions": {"q": {"type": "choice"}}});
+    let mut request =
+        Request::post("/laya/v1/systemone").header(header::CONTENT_TYPE, "application/json");
+    if let Some(key) = key {
+        request = request.header(header::AUTHORIZATION, format!("Bearer {key}"));
+    }
+    request.body(Body::from(body.to_string())).unwrap()
+}
+
+#[tokio::test]
+async fn laya_is_proxied_with_the_same_key_and_encrypted_log() {
+    let harness = start_with_laya().await;
+
+    let response = harness.send(laya_request(None)).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert!(harness.received.lock().await.is_empty());
+
+    let response = harness.send(laya_request(Some(API_KEY))).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let answer: Value = serde_json::from_str(&body_text(response).await).unwrap();
+    assert_eq!(answer["answers"]["q"]["choice"], SECRET_ANSWER);
+    assert_eq!(
+        harness.received.lock().await[0]["state"]["text"],
+        SECRET_PROMPT
+    );
+
+    let bytes = harness.database_bytes();
+    assert!(!contains(&bytes, SECRET_PROMPT));
+    assert!(!contains(&bytes, SECRET_ANSWER));
+    let (_, detail) = harness.page("/requests/1", &harness.login().await).await;
+    assert!(detail.contains("/laya/v1/systemone"));
+    assert!(detail.contains(SECRET_PROMPT));
+}
+
+#[tokio::test]
+async fn laya_health_reports_status_without_a_key() {
+    let harness = start_with_laya().await;
+    let response = harness
+        .send(Request::get("/laya/health").body(Body::empty()).unwrap())
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn laya_unconfigured_is_a_503_and_not_recorded() {
+    let harness = Harness::start().await;
+    let response = harness.send(laya_request(Some(API_KEY))).await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let response = harness
+        .send(Request::get("/laya/health").body(Body::empty()).unwrap())
+        .await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let (_, list) = harness.page("/", &harness.login().await).await;
+    assert!(list.contains("Aún no hay peticiones"));
 }

@@ -10,6 +10,8 @@ const MIN_PASSWORD_LEN: usize = 12;
 pub struct Config {
     pub listen_addr: SocketAddr,
     pub ollama_url: String,
+    /// Base URL of laya-serve; `None` turns the `/laya` routes off (503).
+    pub laya_url: Option<String>,
     pub database_url: String,
     /// `(name, key)` pairs.
     pub api_keys: Vec<(String, String)>,
@@ -28,6 +30,9 @@ impl Config {
                 .parse()
                 .context("ADUANA_LISTEN_ADDR is not a valid socket address")?,
             ollama_url: optional("ADUANA_OLLAMA_URL", "http://host.docker.internal:11434"),
+            laya_url: std::env::var("ADUANA_LAYA_URL")
+                .ok()
+                .filter(|url| !url.trim().is_empty()),
             database_url: optional("ADUANA_DATABASE_URL", "sqlite:///data/aduana.db"),
             api_keys: parse_api_keys(&required("ADUANA_API_KEYS")?)?,
             admin_user: optional("ADUANA_ADMIN_USER", "admin"),

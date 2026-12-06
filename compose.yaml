@@ -20,6 +20,9 @@ services:
       - "127.0.0.1:${ADUANA_PORT:-8080}:8080"
     volumes:
       - aduana-data:/data
+    networks:
+      - default
+      - models
     read_only: true
     cap_drop:
       - ALL
@@ -32,5 +35,32 @@ services:
       retries: 3
       start_period: 5s
 
+  # Optional: laya-serve, reachable only by aduana (`models` network; it keeps outbound access to download models).
+  # Enable with `docker compose --profile laya up -d` and ADUANA_LAYA_URL=http://laya:8080 in .env.
+  laya:
+    build: ./laya
+    profiles: ["laya"]
+    restart: unless-stopped
+    environment:
+      LAYA_DEVICE: ${LAYA_DEVICE:-cpu}
+      LAYA_PRELOAD: "1"
+      LAYA_THREADS: ${LAYA_THREADS:-4}
+      LAYA_LOG_LEVEL: ${LAYA_LOG_LEVEL:-info}
+    volumes:
+      - laya-data:/data/hf
+    networks:
+      - models
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${LAYA_MEM_LIMIT:-10g}
+    mem_reservation: 1g
+
 volumes:
   aduana-data:
+  laya-data:
+
+networks:
+  default:
+  models:

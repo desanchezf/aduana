@@ -1,7 +1,7 @@
 # aduana
 LLM gateway written in Rust. A single entry point for your apps to Ollama and other model backends, with request routing, prompt/response logging and Prometheus metrics (latency, tokens, throughput).
 
-> **Implemented today:** authenticated proxy to Ollama, encrypted request log and a web panel. Other backends, routing and Prometheus metrics are not implemented yet.
+> **Implemented today:** authenticated proxy to Ollama and to [Laya](#laya) (optional), encrypted request log and a web panel. Other backends, routing and Prometheus metrics are not implemented yet.
 
 ## How it works
 
@@ -49,6 +49,26 @@ curl http://localhost:8080/api/chat \
 
 Requests rejected with 400, 401 or 413 are not stored.
 
+## Laya
+
+[Laya](https://pypi.org/project/laya/) is a text classifier (ModernBERT) that answers typed questions (`choice`, `score`, `noul`) over a JSON state, protocol `/v1/systemone`. It is not a chat model, but it is a model, so it goes through aduana too: same API keys, same encrypted log, recorded with model `laya`.
+
+`laya/` holds the image of its server, laya-serve. Start it with the `laya` profile and point aduana to it:
+
+```sh
+echo 'ADUANA_LAYA_URL=http://laya:8080' >> .env
+docker compose --profile laya up -d   # first start downloads ~2.3 GB of models
+```
+
+laya-serve sits on the `models` network, which only aduana joins and which publishes no port: clients cannot call it directly. The network keeps outbound access so that the models can be downloaded.
+
+| Route | Auth | What it does |
+| --- | --- | --- |
+| `POST /laya/v1/systemone` | API key | Body `{"state": {...}, "questions": {...}}`, passed on unchanged; Laya's answer is returned as is |
+| `GET /laya/health` | none | `200` if Laya answers its health check, `502` if not; Laya's body is not passed on |
+
+Both return `503` when `ADUANA_LAYA_URL` is not set. A client of Laya only needs its base URL to be `http://aduana:8080/laya` and its key to be an aduana API key.
+
 ## Web panel
 
 Open <http://localhost:8080> and log in with `ADUANA_ADMIN_USER` and `ADUANA_ADMIN_PASSWORD`.
@@ -84,7 +104,8 @@ CPU, memory and temperature are not recorded: from inside a container on macOS, 
 | `ADUANA_AGE_IDENTITY` | required | Private key (`AGE-SECRET-KEY-1…`) |
 | `ADUANA_COOKIE_SECURE` | `true` | Send the session cookie over HTTPS only |
 | `ADUANA_OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address, seen from the container |
-| `ADUANA_OLLAMA_TIMEOUT_SECS` | `600` | Limit for one Ollama call |
+| `ADUANA_OLLAMA_TIMEOUT_SECS` | `600` | Limit for one Ollama or Laya call |
+| `ADUANA_LAYA_URL` | unset | laya-serve address, e.g. `http://laya:8080`; unset turns the `/laya` routes off |
 | `ADUANA_MAX_BODY_BYTES` | `33554432` | Maximum request size |
 | `ADUANA_PORT` | `8080` | Host port (Compose) |
 
