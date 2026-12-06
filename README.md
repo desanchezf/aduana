@@ -29,6 +29,24 @@ ollama pull llama3.2:1b
 
 `.env` now holds the API key, the panel password and the private key. **Back it up:** without `ADUANA_AGE_IDENTITY`, stored requests cannot be recovered.
 
+## In the hub
+
+In the hub, aduana runs from `platform/stacks/aduana` and needs only [platform](https://github.com/desanchezf/platform)
+(for its Docker networks) and Ollama. From an empty machine (details in platform's README, «Arranque del hub desde
+cero»):
+
+```sh
+cd ../platform
+cp .env.example .env && make up      # networks and shared services
+make images APP=aduana               # aduana, and laya-serve from laya/ (~2.5 GB; skip with: docker build -t ghcr.io/desanchezf/aduana:0.1.0 ../aduana)
+make provision-ai                    # stacks/aduana/.env: secrets, one API key per provisioned app and the assistant
+make stack APP=aduana                # add --profile laya (docker compose --project-directory stacks/aduana --profile laya up -d) for Laya
+```
+
+Run `make provision-ai` and `make stack APP=aduana` again after provisioning a new app. Its data (the encrypted log)
+is backed up with `data-backup/bin/backup.sh aduana`; the key that decrypts it lives in `stacks/aduana/.env`, backed
+up with platform.
+
 ## API
 
 `POST /api/chat` and `POST /api/generate` accept the [Ollama API](https://github.com/ollama/ollama/blob/main/docs/api.md) body, with any model installed in Ollama. Answers are returned as Ollama produced them.
