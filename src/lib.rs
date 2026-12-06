@@ -33,6 +33,7 @@ pub struct AppState {
     db: Db,
     http: reqwest::Client,
     ollama_url: Arc<str>,
+    laya_url: Option<Arc<str>>,
     cookie_secure: bool,
     max_body_bytes: usize,
 }
@@ -62,6 +63,10 @@ impl AppState {
                 .build()
                 .context("could not build the HTTP client")?,
             ollama_url: config.ollama_url.trim_end_matches('/').into(),
+            laya_url: config
+                .laya_url
+                .as_deref()
+                .map(|url| url.trim_end_matches('/').into()),
             cookie_secure: config.cookie_secure,
             max_body_bytes: config.max_body_bytes,
         })
@@ -72,6 +77,7 @@ pub fn app(state: AppState) -> Router {
     let api = Router::new()
         .route("/api/chat", post(proxy::chat))
         .route("/api/generate", post(proxy::generate))
+        .route("/laya/v1/systemone", post(proxy::laya_systemone))
         .layer(DefaultBodyLimit::max(state.max_body_bytes))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
@@ -89,7 +95,8 @@ pub fn app(state: AppState) -> Router {
 
     let public = Router::new()
         .route("/login", get(dashboard::login_form).post(dashboard::login))
-        .route("/static/style.css", get(dashboard::stylesheet));
+        .route("/static/style.css", get(dashboard::stylesheet))
+        .route("/laya/health", get(proxy::laya_health));
 
     Router::new()
         .merge(panel)
