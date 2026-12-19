@@ -19,7 +19,7 @@ const SESSION_COOKIE: &str = "aduana_session";
 const PAGE_SIZE: i64 = 50;
 const PREVIEW_CHARS: usize = 120;
 const FAILED_LOGIN_DELAY: Duration = Duration::from_millis(500);
-const CSP: &str = "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+const CSP: &str = "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
 /// Pages hold decrypted prompts: they must not be cached, framed or sniffed.
 /// Maud escapes all interpolated content; the CSP is the second line of defence.
@@ -70,6 +70,29 @@ pub async fn stylesheet() -> impl IntoResponse {
     )
 }
 
+/// Favicon de aduana (design-system/favicons.py, copiado a assets/ por sync.py).
+fn icon(content_type: &'static str, body: &'static [u8]) -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        body,
+    )
+}
+
+pub async fn favicon_svg() -> impl IntoResponse {
+    icon("image/svg+xml", include_bytes!("../assets/favicon.svg"))
+}
+
+pub async fn favicon_ico() -> impl IntoResponse {
+    icon("image/x-icon", include_bytes!("../assets/favicon.ico"))
+}
+
+pub async fn apple_touch_icon() -> impl IntoResponse {
+    icon("image/png", include_bytes!("../assets/apple-touch-icon.png"))
+}
+
 fn page(title: &str, logged_in: bool, content: Markup) -> Markup {
     html! {
         (DOCTYPE)
@@ -78,6 +101,9 @@ fn page(title: &str, logged_in: bool, content: Markup) -> Markup {
                 meta charset="utf-8";
                 meta name="viewport" content="width=device-width, initial-scale=1";
                 title { (title) " · Aduana" }
+                link rel="icon" href="/favicon.svg" type="image/svg+xml";
+                link rel="icon" href="/favicon.ico" sizes="any";
+                link rel="apple-touch-icon" href="/apple-touch-icon.png";
                 link rel="stylesheet" href="/static/style.css";
             }
             body {

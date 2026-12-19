@@ -96,6 +96,9 @@ pub fn app(state: AppState) -> Router {
     let public = Router::new()
         .route("/login", get(dashboard::login_form).post(dashboard::login))
         .route("/static/style.css", get(dashboard::stylesheet))
+        .route("/favicon.svg", get(dashboard::favicon_svg))
+        .route("/favicon.ico", get(dashboard::favicon_ico))
+        .route("/apple-touch-icon.png", get(dashboard::apple_touch_icon))
         .route("/laya/health", get(proxy::laya_health));
 
     Router::new()
